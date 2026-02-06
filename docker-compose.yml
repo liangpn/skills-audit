@@ -1,0 +1,43 @@
+name: skills-audit
+
+services:
+  postgres:
+    image: postgres:16
+    profiles: ["postgres"]
+    environment:
+      POSTGRES_DB: skills_audit
+      POSTGRES_USER: skills_audit
+      POSTGRES_PASSWORD: skills_audit
+    ports:
+      - "54321:5432"
+    volumes:
+      - skills_audit_postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U skills_audit -d skills_audit"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  mysql:
+    image: mysql:8.0
+    profiles: ["mysql"]
+    environment:
+      MYSQL_DATABASE: skills_audit
+      MYSQL_USER: skills_audit
+      MYSQL_PASSWORD: skills_audit
+      MYSQL_ROOT_PASSWORD: skills_audit
+    ports:
+      - "33061:3306"
+    volumes:
+      - skills_audit_mysql:/var/lib/mysql
+    command: ["--default-authentication-plugin=mysql_native_password"]
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -pskills_audit --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  skills_audit_postgres:
+  skills_audit_mysql:
+
