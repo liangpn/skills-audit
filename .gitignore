@@ -1,5 +1,11 @@
 node_modules
 dist
+.pnpm-store
+*.tsbuildinfo
+.agents
+.claude
+.home-test
+.codex
 .DS_Store
 .env
 .env.*
@@ -14,4 +20,4 @@ apps/server/dist
 
 # Logs
 *.log
-
+*.png

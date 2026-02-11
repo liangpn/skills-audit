@@ -2,9 +2,10 @@
 
 **目标**：在 Skills Hub 内提供一套“真实可计算”的 Codex skill 使用统计与排行榜（Leaderboard），用于判断哪些 skills 在哪些项目里用得多、最近是否还在用。
 
-> v1 仅支持 **Codex**，仅统计能映射到 `~/.codex/skills/**` 的 skills（含 `.system/*`）。
+> v1 仅支持 **Codex**。统计维度以日志中的 `<skill_key>` 为准：
 >
-> - 若日志为 `superpowers:<name>` 且 `~/.codex/skills/<name>` 存在，则按 `<name>` 计数。
+> - 仍会优先将 `superpowers:<name>` 归一化为 `<name>`
+> - **即使本机当前未安装该 skill**（`~/.codex/skills/<skill_key>` 不存在），也会计数并在 UI 标记为“未安装/已卸载”
 
 ---
 
@@ -20,7 +21,7 @@
 
 其中 `<skill_key>` 形如 `.system/skill-installer`、`repo-deep-dive-report`、`brainstorming`，也可能是 `superpowers:writing-plans` 等（以空格分隔的下一个 token）。
 
-v1 额外限制：只有当该 `<skill_key>` 能映射到 `~/.codex/skills/**` 时才计数；其中 `superpowers:<name>` 会在 `~/.codex/skills/<name>` 存在时归一化为 `<name>`。
+v1 额外限制：只统计 **安全的相对路径** `<skill_key>`（避免 `..`、绝对路径等），无法归一化的 key 直接忽略；其中 `superpowers:<name>` 会归一化为 `<name>`。
 
 > 重要说明：这个口径统计的是 **Codex 会话中触发“加载某 skill”的行为**（对应 CLI 中可见的调用提示），而不是“模型内部是否真正使用了某 skill 的所有规则”。v1 先以可验证、可落地为主。
 
@@ -48,8 +49,7 @@ v1 额外限制：只有当该 `<skill_key>` 能映射到 `~/.codex/skills/**` �
 ### 2.1 范围（v1）
 
 - 只读扫描目录：`~/.codex/sessions/**/rollout-*.jsonl`
-- 仅统计存在于 `~/.codex/skills/**` 的 skills（含 `.system/*`）
-  - 日志中出现但无法映射到 `~/.codex/skills/**` 的 `<skill_key>`：直接忽略（例如未安装同名个人 skill 的 `superpowers:*`）
+- 统计日志中出现的安全 `<skill_key>`（包含 `.system/*`），并在 UI 展示“系统/未安装”标记
 - UI：新增 Tabs：`Skills` / `Analytics`
 - Analytics v1：只做 Codex 使用统计模块（排行榜 + 详情 + 设置/开关）
 - 数据保留：默认开启，保留 30 天（可配置）+ 手动清空
@@ -57,7 +57,7 @@ v1 额外限制：只有当该 `<skill_key>` 能映射到 `~/.codex/skills/**` �
 
 ### 2.2 非目标（v1）
 
-- 不直接统计 `~/.codex/superpowers/skills/**`（不会把 `superpowers:*` 作为独立 skill 维度；仅在能映射到 `~/.codex/skills/<name>` 时计数）
+- 不直接统计 `~/.codex/superpowers/skills/**`（不会把 `superpowers:*` 作为独立 skill 维度；会归一化为 `<name>`）
 - 不读取 `~/.codex/history.jsonl`、`config.toml`、`auth.json` 等其它文件
 - 不做 Claude / Cursor 等工具统计
 - 不做“语义命中但没有 `use-skill` 记录”的推断统计
@@ -133,8 +133,8 @@ v1 额外限制：只有当该 `<skill_key>` 能映射到 `~/.codex/skills/**` �
 - 若命中 `function_call` + `shell_command`：
   - 解析 `payload.arguments`（JSON string）→ 取 `command`、`workdir`
   - 从 `command` 提取 `<skill_key>`
-  - 若无法映射到 `~/.codex/skills/**` → 跳过（v1 规则）
-  - 否则写入 `skill_usage_events`（并尽量将 `<skill_key>` 关联到 Hub 的 `managed_skill_id`）
+  - 若 `<skill_key>` 不可归一化为安全相对路径 → 跳过
+  - 否则写入 `skill_usage_events`（即使当前未安装也计数；UI 侧会标记“未安装/已卸载”）
 - 更新 `codex_scan_cursors.last_line`（建议按批次提交，避免每行写一次 DB）
 
 ### 4.4 错误处理
@@ -142,7 +142,7 @@ v1 额外限制：只有当该 `<skill_key>` 能映射到 `~/.codex/skills/**` �
 - 单行 JSON 解析失败：跳过该行，不中断扫描
 - `payload.arguments` 不是合法 JSON：跳过
 - `command` 不包含 `use-skill`：跳过
-- `<skill_key>` 无法映射到 `~/.codex/skills/**`：跳过（v1 规则）
+- `<skill_key>` 无法归一化为安全相对路径：跳过
 
 ---
 
@@ -178,6 +178,12 @@ v1 额外限制：只有当该 `<skill_key>` 能映射到 `~/.codex/skills/**` �
 
 ### 6.1 Analytics 页面结构
 
+**布局（与 v1 参考实现保持一致）**：
+
+- 页面为两列栅格（宽度 ≥ 1000px 时）：左列固定宽（约 380px），右列自适应；小屏则自动变为单列纵向堆叠。
+- **左列**：只放“设置 / 状态 / 历史回填 / How it works 说明”。
+- **右列**：只放“排行榜（含时间范围 pills）+ Skill 详情（紧跟在排行榜下方，同一卡片内）”。
+
 - **Codex 使用统计设置**
   - 开关（默认关闭）
   - 扫描周期（默认 5min；提示“建议≥5min”）
@@ -189,7 +195,8 @@ v1 额外限制：只有当该 `<skill_key>` 能映射到 `~/.codex/skills/**` �
 - **排行榜（Leaderboard）**
   - 展示所有被计数的 skills（包含 `.system/*`，并显示 “System” 标签）
   - 列：Skill / 调用次数（24h|7d|All）/ 项目数 / 工具数 / 最近一次使用
-  - 支持排序、搜索
+  - 时间范围切换使用 pills（24h / 7d / all），切换后刷新排行榜与详情（如有选中项）
+  - 支持排序、搜索（v1 先不强制实现）
 
 - **Skill 详情**
   - 按项目聚合：`project_path` → 调用次数、最近一次时间
@@ -201,7 +208,7 @@ v1 额外限制：只有当该 `<skill_key>` 能映射到 `~/.codex/skills/**` �
 
 - 统计依据：Codex session rollout 日志中出现的 `use-skill <skill_key>`
 - v1 不回溯历史：开启统计后仅统计“开启之后新增”的事件
-- 只统计能映射到 `~/.codex/skills/**` 的 skills（含 `.system/*`；`superpowers:<name>` 会优先归一化为 `<name>`）
+- skill 维度：按 `<skill_key>` 聚合（含 `.system/*`；`superpowers:<name>` 会归一化为 `<name>`），即使本机未安装也会计数并标记
 - 项目路径属于敏感信息（若用户导出/截图应注意）
 
 ---

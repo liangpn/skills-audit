@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 
-import { readTextFileUtf8 } from "../fs/textFiles";
+import { readTextFileUtf8 } from "../fs/textFiles.js";
 
 export type WorkRuleManifest = {
   version: number;

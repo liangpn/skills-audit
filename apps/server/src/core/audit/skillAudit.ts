@@ -1,7 +1,7 @@
 import path from "node:path";
 
-import { readSkillSnapshot, type SkillSnapshot } from "../fs/snapshot";
-import { readTextFileUtf8 } from "../fs/textFiles";
+import { readSkillSnapshot, type SkillSnapshot } from "../fs/snapshot.js";
+import { readTextFileUtf8 } from "../fs/textFiles.js";
 
 const DEFAULT_MAX_FILES = 2000;
 const DEFAULT_MAX_SKILL_MD_BYTES = 256 * 1024;
@@ -152,4 +152,3 @@ export async function buildSkillAuditSourceMd(root: string) {
 
   return parts.join("").trimEnd();
 }
-

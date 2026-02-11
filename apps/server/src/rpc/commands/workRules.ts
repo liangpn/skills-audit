@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 
 import { z } from "zod";
 
-import { resolveWorkRulesRootDir } from "../../core/workRules/rootDir";
+import { resolveWorkRulesRootDir } from "../../core/workRules/rootDir.js";
 import {
   createWorkRuleInRoot,
   deleteWorkRuleInRoot,
@@ -11,8 +11,8 @@ import {
   updateWorkRuleInRoot,
   type ExportMode,
   getWorkRuleInRoot,
-} from "../../core/workRules/workRules";
-import { registerRpc } from "../registry";
+} from "../../core/workRules/workRules.js";
+import { registerRpc } from "../registry.js";
 
 function nowMs() {
   return Date.now();
@@ -119,4 +119,3 @@ export function registerWorkRulesCommands() {
     });
   });
 }
-

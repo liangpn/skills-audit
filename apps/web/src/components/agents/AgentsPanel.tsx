@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { useDialog } from '../common/DialogProvider'
 
 type LlmProvider = {
   id: string
@@ -56,6 +57,7 @@ const providerTypeLabel = (t: TFunction, type: string) => {
 }
 
 export default function AgentsPanel({ isTauri, invokeTauri, t }: AgentsPanelProps) {
+  const { confirm } = useDialog()
   const [providers, setProviders] = useState<LlmProvider[]>([])
   const [prompts, setPrompts] = useState<LlmPrompt[]>([])
   const [agents, setAgents] = useState<LlmAgent[]>([])
@@ -231,7 +233,13 @@ export default function AgentsPanel({ isTauri, invokeTauri, t }: AgentsPanelProp
         toast.error(t('errors.notTauri'))
         return
       }
-      if (!confirm(t('agents.confirmDeleteAgent'))) return
+      const ok = await confirm({
+        title: t('agents.confirmDeleteAgent'),
+        confirmText: t('common.delete'),
+        cancelText: t('cancel'),
+        destructive: true,
+      })
+      if (!ok) return
       setLoading(true)
       try {
         await invokeTauri('delete_llm_agent', { id })
@@ -243,7 +251,7 @@ export default function AgentsPanel({ isTauri, invokeTauri, t }: AgentsPanelProp
         setLoading(false)
       }
     },
-    [invokeTauri, isTauri, loadAll, t],
+    [confirm, invokeTauri, isTauri, loadAll, t],
   )
 
   if (!isTauri) {

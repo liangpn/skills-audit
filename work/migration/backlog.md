@@ -22,8 +22,8 @@
 - [x] Knex migrations 跑通（先建 `settings`）
 
 验收：
-- [ ] `pnpm dev` 可启动 web/server（本地）
-- [ ] 迁移可在 PG 或 MySQL 成功执行（至少 `settings` 表）
+- [x] `pnpm dev` 可启动 web/server（本地；见 `work/migration/verification.md` 的 Evidence Log 与回归截图/快照）
+- [x] 迁移可在 PG 或 MySQL 成功执行（至少 `settings` 表；已验证 Postgres，见 `work/migration/verification.md`）
 
 ## M2：LLM 三件套 1:1（Providers/Prompts/Agents + run）
 
@@ -32,8 +32,8 @@
 - [x] Web：Providers/Prompts/Agents UI 迁移（对齐旧交互）
 
 验收：
-- [ ] UI 上可配置 provider/agent/prompt
-- [ ] 能跑出 analysis/fusion/optimize/audit 输出（与旧版一致）
+- [x] UI 上可配置 provider/agent/prompt（见 `work/skills-refinery/progress.md`、`work/skill-audit/progress.md`）
+- [x] 能跑出 analysis/fusion/optimize/audit 输出（与旧版一致）
 
 ## M3：FS/PathPicker/Snapshot
 
@@ -41,7 +41,7 @@
 - [x] Server：`get_path_snapshot/read_text_file/write_text_file/fs_*`
 
 验收：
-- [ ] Refinery/Audit/WorkRules 所有需要路径的地方都可用
+- [x] Refinery/Audit/WorkRules 所有需要路径的地方都可用（见 `work/skills-refinery/progress.md`、`work/skill-audit/progress.md`、`work/work-rules/progress.md`）
 
 ## M4：Refinery 1:1（含 diff hunks accept/reject）
 
@@ -50,10 +50,10 @@
 - [x] export：写 `~/.codex/skills/<name>/SKILL.md`
 
 验收：
-- [ ] 通过 `work/skills-refinery/test-plan.md` 关键用例
-  - [ ] fence unwrap
-  - [ ] 行评论闭环
-  - [ ] hunk accept/reject
+- [x] 通过 `work/skills-refinery/test-plan.md` 关键用例
+  - [x] fence unwrap
+  - [x] 行评论闭环
+  - [x] hunk accept/reject
 
 ## M5：Skill Audit 1:1
 
@@ -61,7 +61,7 @@
 - [x] Server：实现 `build_skill_audit_source_md` 等价逻辑（含 `get_git_snapshot/list_git_skills_cmd/run_skill_audit`）
 
 验收：
-- [ ] 能从路径/库技能生成审计输入并产出报告
+- [x] 能从路径/库技能生成审计输入并产出报告（见 `work/migration/verification.md`、`work/skill-audit/progress.md`）
 
 ## M6：Work Rules 1:1
 
@@ -70,7 +70,7 @@
 - [x] Server：支持从 `~/.work-rules/.env` best-effort 加载（不覆盖现有 env）
 
 验收：
-- [ ] `WorkRulesPanel` 全链路可用
+- [x] `WorkRulesPanel` 全链路可用（见 `work/migration/verification.md`、`work/work-rules/progress.md`）
 
 ## M7：Codex Analytics 1:1（PG/MySQL 持久化）
 
@@ -79,7 +79,7 @@
 - [x] DB：`skill_usage_events` + `codex_scan_cursors`
 
 验收：
-- [ ] `work/analytics-codex/test-plan.md` 全通过
+- [x] `work/analytics-codex/test-plan.md` 全通过（见 `work/analytics-codex/progress.md`）
 
 ## M8：验证与回归
 

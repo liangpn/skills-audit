@@ -103,7 +103,8 @@
   color: var(--text-primary);
 }
 
-.top-tab.active {
+.top-tab.active,
+.top-tab-active {
   background: var(--accent-primary);
   border-color: var(--accent-primary);
   color: var(--accent-primary-fg);
@@ -113,6 +114,10 @@
 .top-tab:disabled {
   opacity: 0.6;
   cursor: not-allowed;
+}
+
+.input-mono {
+  font-family: var(--font-mono);
 }
 
 .analytics-page {
@@ -1138,6 +1143,8 @@
   flex-direction: column;
   gap: 12px;
   min-width: 0;
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 .refinery-monaco-editor {
@@ -1146,6 +1153,8 @@
   border-radius: var(--radius-lg);
   overflow: hidden;
   background: var(--bg-app);
+  flex: 1 1 auto;
+  min-height: 320px;
 }
 
 .refinery-diff-pane {
@@ -1157,6 +1166,11 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-height: 0;
+}
+
+.refinery-diff-pane--fill {
+  flex: 1 1 auto;
 }
 
 .refinery-diff-title {
@@ -2151,6 +2165,10 @@
   flex-direction: column;
 }
 
+.modal.modal--fill {
+  height: calc(100vh - 48px);
+}
+
 .modal-lg {
   width: min(720px, 100%);
 }
@@ -2209,6 +2227,10 @@
   overflow: auto;
   min-height: 0;
   flex: 1 1 auto;
+}
+
+.modal-body.modal-body--no-scroll {
+  overflow: hidden;
 }
 
 .modal-actions {

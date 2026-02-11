@@ -8,7 +8,7 @@ import type { Knex } from "knex";
 import { v4 as uuidv4 } from "uuid";
 import { z } from "zod";
 
-import { registerRpc } from "../registry";
+import { registerRpc } from "../registry.js";
 
 const ANALYTICS_CODEX_ENABLED_KEY = "analytics_codex_enabled";
 const ANALYTICS_CODEX_INTERVAL_SECS_KEY = "analytics_codex_interval_secs";
@@ -16,12 +16,12 @@ const ANALYTICS_CODEX_PROJECT_MODE_KEY = "analytics_codex_project_mode";
 const ANALYTICS_RETENTION_ENABLED_KEY = "analytics_retention_enabled";
 const ANALYTICS_RETENTION_DAYS_KEY = "analytics_retention_days";
 const ANALYTICS_CODEX_LAST_SCAN_MS_KEY = "analytics_codex_last_scan_ms";
+const ANALYTICS_CODEX_SKILL_KEY_NORMALIZED_V2_KEY = "analytics_codex_skill_key_normalized_v2";
 
 const DEFAULT_ANALYTICS_CODEX_ENABLED = false;
 const DEFAULT_ANALYTICS_CODEX_INTERVAL_SECS = 300;
 const MIN_ANALYTICS_CODEX_INTERVAL_SECS = 300;
 const MAX_ANALYTICS_CODEX_INTERVAL_SECS = 86_400; // 24h
-const DEFAULT_ANALYTICS_CODEX_PROJECT_MODE = "git_root_or_workdir";
 const DEFAULT_ANALYTICS_RETENTION_ENABLED = true;
 const DEFAULT_ANALYTICS_RETENTION_DAYS = 30;
 const MAX_ANALYTICS_RETENTION_DAYS = 3650;
@@ -42,6 +42,7 @@ type CodexScanStatsDto = {
   parse_errors: number;
   matched_use_skill: number;
   skipped_skill_not_found: number;
+  missing_skill_dir: number;
   duplicate_events: number;
   retention_deleted: number;
   now_ms: number;
@@ -64,6 +65,7 @@ type SkillUsageLeaderboardRow = {
   projects: number;
   tools: number;
   last_ts_ms: number;
+  installed?: boolean;
 };
 
 type SkillUsageProjectRow = {
@@ -156,6 +158,31 @@ async function setSetting(db: Knex, key: string, value: string): Promise<void> {
   }
 }
 
+async function ensureCodexSkillKeysNormalizedV2(db: Knex) {
+  const raw = await getSetting(db, ANALYTICS_CODEX_SKILL_KEY_NORMALIZED_V2_KEY);
+  if (parseBool(raw)) return;
+
+  type Row = { skill_key: string };
+  const rows = (await db("skill_usage_events")
+    .distinct("skill_key")
+    .where({ tool: "codex" })
+    .andWhere((qb) => {
+      qb.where("skill_key", "like", "superpowers:%").orWhere("skill_key", "like", "skills/%");
+    })) as unknown as Row[];
+
+  let updated = 0;
+  for (const row of rows) {
+    const oldKey = String(row.skill_key ?? "");
+    const canonical = canonicalizeCodexSkillKey("", oldKey);
+    if (!canonical || canonical === oldKey) continue;
+    const count = await db("skill_usage_events").where({ tool: "codex", skill_key: oldKey }).update({ skill_key: canonical });
+    updated += Number(count) || 0;
+  }
+
+  await setSetting(db, ANALYTICS_CODEX_SKILL_KEY_NORMALIZED_V2_KEY, "true");
+  return updated;
+}
+
 async function getCodexAnalyticsConfig(db: Knex): Promise<CodexAnalyticsConfigDto> {
   const enabledRaw = await getSetting(db, ANALYTICS_CODEX_ENABLED_KEY);
   const intervalRaw = await getSetting(db, ANALYTICS_CODEX_INTERVAL_SECS_KEY);
@@ -246,23 +273,28 @@ function isSafeRelativePath(p: string) {
   return parts.every((c) => c !== ".." && c !== ".");
 }
 
-function canonicalizeCodexSkillKey(skillsDir: string, rawSkillKey: string) {
+function canonicalizeCodexSkillKey(_skillsDir: string, rawSkillKey: string) {
   const raw = rawSkillKey.trim().replace(/^['"]|['"]$/g, "");
   const withoutSkillsPrefix = raw.startsWith("skills/") ? raw.slice("skills/".length) : raw;
-
-  if (isSafeRelativePath(withoutSkillsPrefix) && fs.existsSync(path.join(skillsDir, ...withoutSkillsPrefix.split("/")))) {
-    return withoutSkillsPrefix;
-  }
 
   if (withoutSkillsPrefix.startsWith("superpowers:")) {
     let rest = withoutSkillsPrefix.slice("superpowers:".length);
     if (rest.startsWith("skills/")) rest = rest.slice("skills/".length);
-    if (isSafeRelativePath(rest) && fs.existsSync(path.join(skillsDir, ...rest.split("/")))) {
+    if (isSafeRelativePath(rest)) {
       return rest;
     }
   }
 
+  if (isSafeRelativePath(withoutSkillsPrefix)) {
+    return withoutSkillsPrefix;
+  }
+
   return null;
+}
+
+function isCodexSkillInstalled(skillsDir: string, canonicalSkillKey: string) {
+  if (!isSafeRelativePath(canonicalSkillKey)) return false;
+  return fs.existsSync(path.join(skillsDir, ...canonicalSkillKey.split("/")));
 }
 
 async function runGitShowToplevel(workdir: string): Promise<string | null> {
@@ -323,7 +355,8 @@ async function countLines(filePath: string): Promise<number> {
   const stream = fs.createReadStream(filePath, { encoding: "utf8" });
   const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
   let count = 0;
-  for await (const _ of rl) {
+  for await (const line of rl) {
+    void line;
     count += 1;
   }
   return count;
@@ -467,10 +500,12 @@ async function scanCodexRolloutLogs(db: Knex, opts: {
     parse_errors: 0,
     matched_use_skill: 0,
     skipped_skill_not_found: 0,
+    missing_skill_dir: 0,
     duplicate_events: 0,
   };
 
   const workdirToProjectPath = new Map<string, string>();
+  const installedCache = new Map<string, boolean>();
 
   for (const logPath of opts.logPaths) {
     const cursor = await getCodexCursorLastLine(db, logPath).catch(() => 0);
@@ -504,6 +539,13 @@ async function scanCodexRolloutLogs(db: Knex, opts: {
         stats.skipped_skill_not_found += 1;
         continue;
       }
+
+      let installed = installedCache.get(canonical);
+      if (installed == null) {
+        installed = isCodexSkillInstalled(opts.skillsDir, canonical);
+        installedCache.set(canonical, installed);
+      }
+      if (!installed) stats.missing_skill_dir += 1;
 
       const ts_ms = event.ts_ms > 0 ? event.ts_ms : opts.nowMs;
       const project_path = await normalizeProjectPath(opts.projectMode, event.workdir, workdirToProjectPath);
@@ -540,6 +582,15 @@ async function scanCodexRolloutLogs(db: Knex, opts: {
 
 async function getCodexLeaderboard(db: Knex, args: { sinceMs: number | null; limit: number }): Promise<SkillUsageLeaderboardRow[]> {
   const limit = Math.min(500, Math.max(0, args.limit));
+  const skillsDir = resolveCodexSkillsDir();
+  const installedCache = new Map<string, boolean>();
+  type Row = {
+    skill_key: string;
+    calls: number | string | null;
+    projects: number | string | null;
+    last_ts_ms: number | string | null;
+  };
+
   const rows = await db("skill_usage_events")
     .select("skill_key")
     .count<{ calls: number }[]>({ calls: "*" })
@@ -553,19 +604,34 @@ async function getCodexLeaderboard(db: Knex, args: { sinceMs: number | null; lim
     })
     .groupBy("skill_key")
     .orderBy([{ column: "calls", order: "desc" }, { column: "last_ts_ms", order: "desc" }, { column: "skill_key", order: "asc" }])
-    .limit(limit);
+    .limit(limit) as unknown as Row[];
 
-  return rows.map((r: any) => ({
-    skill_id: String(r.skill_key),
-    skill_name: String(r.skill_key),
-    calls: Number(r.calls) || 0,
-    projects: Number(r.projects) || 0,
-    tools: 1,
-    last_ts_ms: Number(r.last_ts_ms) || 0,
-  }));
+  return rows.map((r) => {
+    const skillKey = String(r.skill_key ?? "");
+    let installed = installedCache.get(skillKey);
+    if (installed == null) {
+      installed = isCodexSkillInstalled(skillsDir, skillKey);
+      installedCache.set(skillKey, installed);
+    }
+    return {
+      skill_id: skillKey,
+      skill_name: skillKey,
+      calls: Number(r.calls ?? 0) || 0,
+      projects: Number(r.projects ?? 0) || 0,
+      tools: 1,
+      last_ts_ms: Number(r.last_ts_ms ?? 0) || 0,
+      installed,
+    };
+  });
 }
 
 async function getCodexSkillUsageDetails(db: Knex, args: { skillId: string; sinceMs: number | null }): Promise<SkillUsageProjectRow[]> {
+  type Row = {
+    project_path: string;
+    calls: number | string | null;
+    last_ts_ms: number | string | null;
+  };
+
   const rows = await db("skill_usage_events")
     .select("project_path")
     .count<{ calls: number }[]>({ calls: "*" })
@@ -575,12 +641,12 @@ async function getCodexSkillUsageDetails(db: Knex, args: { skillId: string; sinc
       if (args.sinceMs != null) qb.andWhere("ts_ms", ">=", args.sinceMs);
     })
     .groupBy("project_path")
-    .orderBy([{ column: "calls", order: "desc" }, { column: "last_ts_ms", order: "desc" }, { column: "project_path", order: "asc" }]);
+    .orderBy([{ column: "calls", order: "desc" }, { column: "last_ts_ms", order: "desc" }, { column: "project_path", order: "asc" }]) as unknown as Row[];
 
-  return rows.map((r: any) => ({
-    project_path: String(r.project_path),
-    calls: Number(r.calls) || 0,
-    last_ts_ms: Number(r.last_ts_ms) || 0,
+  return rows.map((r) => ({
+    project_path: String(r.project_path ?? ""),
+    calls: Number(r.calls ?? 0) || 0,
+    last_ts_ms: Number(r.last_ts_ms ?? 0) || 0,
   }));
 }
 
@@ -648,6 +714,7 @@ export function registerAnalyticsCommands(deps: { db: Knex }) {
         parse_errors: 0,
         matched_use_skill: 0,
         skipped_skill_not_found: 0,
+        missing_skill_dir: 0,
         duplicate_events: 0,
         retention_deleted: 0,
         now_ms: now,
@@ -738,6 +805,7 @@ export function registerAnalyticsCommands(deps: { db: Knex }) {
       .strict()
       .parse(args ?? {});
     const limit = Math.min(500, Math.max(0, Math.trunc(parsed.limit ?? 50)));
+    await ensureCodexSkillKeysNormalizedV2(db);
     return await getCodexLeaderboard(db, { sinceMs: parsed.sinceMs ?? null, limit });
   });
 
@@ -746,6 +814,7 @@ export function registerAnalyticsCommands(deps: { db: Knex }) {
       .object({ skillId: z.string(), sinceMs: z.number().optional().nullable() })
       .strict()
       .parse(args ?? {});
+    await ensureCodexSkillKeysNormalizedV2(db);
     return await getCodexSkillUsageDetails(db, { skillId: parsed.skillId, sinceMs: parsed.sinceMs ?? null });
   });
 }

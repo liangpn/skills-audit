@@ -6,6 +6,7 @@ import remarkGfm from 'remark-gfm'
 import { FolderOpen, RefreshCw } from 'lucide-react'
 import type { GitSkillCandidate } from '../skills/types'
 import PathPickerModal from '../fs/PathPickerModal'
+import { useDialog } from '../common/DialogProvider'
 
 type SkillSnapshotFile = {
   rel_path: string
@@ -101,6 +102,7 @@ const parseGitInput = (raw: string): ParsedGitInput => {
 }
 
 export default function SkillAuditPanel({ isTauri, invokeTauri, t }: SkillAuditPanelProps) {
+  const { confirm, prompt } = useDialog()
   const [gitUrl, setGitUrl] = useState('')
   const [snapshot, setSnapshot] = useState<SkillSnapshot | null>(null)
   const [containerSnapshot, setContainerSnapshot] = useState<SkillSnapshot | null>(null)
@@ -318,14 +320,25 @@ export default function SkillAuditPanel({ isTauri, invokeTauri, t }: SkillAuditP
 
     try {
       const home = await invokeTauri<string>('fs_get_home')
-      const dest = window.prompt(t('audit.saveTitle'), `${home.replace(/[\\/]+$/, '')}/skill-audit.md`)
+      const dest = await prompt({
+        title: t('audit.saveTitle'),
+        defaultValue: `${home.replace(/[\\/]+$/, '')}/skill-audit.md`,
+        confirmText: t('common.save'),
+        cancelText: t('cancel'),
+        monospace: true,
+      })
       if (!dest?.trim()) return
       try {
         await invokeTauri('write_text_file', { path: dest.trim(), content: result, overwrite: false })
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err)
         if (msg.includes('file already exists')) {
-          const ok = window.confirm(`Overwrite existing file?\n${dest.trim()}`)
+          const ok = await confirm({
+            title: t('audit.confirmOverwriteTitle'),
+            body: `${t('audit.confirmOverwrite')}\n\n${dest.trim()}`,
+            confirmText: t('common.overwrite'),
+            cancelText: t('cancel'),
+          })
           if (!ok) return
           await invokeTauri('write_text_file', { path: dest.trim(), content: result, overwrite: true })
         } else {
@@ -336,7 +349,7 @@ export default function SkillAuditPanel({ isTauri, invokeTauri, t }: SkillAuditP
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err))
     }
-  }, [invokeTauri, isTauri, result, t])
+  }, [confirm, invokeTauri, isTauri, prompt, result, t])
 
   return (
     <div className="analytics-page">
@@ -501,4 +514,3 @@ export default function SkillAuditPanel({ isTauri, invokeTauri, t }: SkillAuditP
     </div>
   )
 }
-

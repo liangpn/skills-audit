@@ -37,6 +37,16 @@ import {
 } from '@skills-audit/shared'
 import MonacoDiffEditor from '../monaco/MonacoDiffEditor'
 import PathPickerModal from '../fs/PathPickerModal'
+import { useDialog } from '../common/DialogProvider'
+
+function localizeFsError(message: string, t: TFunction) {
+  const trimmed = message.trim()
+  const prefix = 'snapshot root not found: '
+  if (trimmed.startsWith(prefix)) {
+    return t('refinery.snapshotRootNotFound', { path: trimmed.slice(prefix.length) })
+  }
+  return message
+}
 
 type MarkdownLineWrapMode = 'default' | 'in_list_item'
 const MarkdownLineWrapModeContext = createContext<MarkdownLineWrapMode>('default')
@@ -272,6 +282,7 @@ export default function RefineryPanel({
   managedSkills,
   t,
 }: RefineryPanelProps) {
+  const { confirm, prompt } = useDialog()
   const [query, setQuery] = useState('')
   const [skills, setSkills] = useState<ManagedSkill[]>(managedSkills)
   const [skillsLoading, setSkillsLoading] = useState(false)
@@ -778,6 +789,44 @@ export default function RefineryPanel({
     }
   }, [invokeTauri, isTauri])
 
+  const labelSourceType = useCallback(
+    (sourceType: string) => {
+      const key = sourceType.trim().toLowerCase()
+      if (key === 'local') return t('refinery.sourceType.local')
+      if (key === 'git') return t('refinery.sourceType.git')
+      if (key === 'builtin') return t('refinery.sourceType.builtin')
+      return sourceType
+    },
+    [t],
+  )
+
+  const deleteLibrarySkill = useCallback(
+    async (skill: ManagedSkill) => {
+      if (!isTauri) return
+      const ok = await confirm({
+        title: t('refinery.removeFromLibraryTitle', { name: skill.name }),
+        body: t('refinery.removeFromLibraryBody'),
+        destructive: true,
+        confirmText: t('common.delete'),
+        cancelText: t('cancel'),
+      })
+      if (!ok) return
+
+      setSkillsLoading(true)
+      try {
+        await invokeTauri('delete_library_skill', { id: skill.id })
+        toast.success(t('refinery.removeFromLibraryDone'))
+        await loadManagedSkills()
+        setSelected((prev) => (prev?.kind === 'managed' && prev.id === skill.id ? null : prev))
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : String(err))
+      } finally {
+        setSkillsLoading(false)
+      }
+    },
+    [confirm, invokeTauri, isTauri, loadManagedSkills, t],
+  )
+
   useEffect(() => {
     void loadManagedSkills()
   }, [loadManagedSkills])
@@ -786,8 +835,13 @@ export default function RefineryPanel({
     async (rootPath: string) => {
       if (!isTauri) return
       const defaultName = fileNameFromPath(rootPath)
-      const name = window.prompt(t('refinery.importLibraryNamePrompt'), defaultName) ?? ''
-      if (!name.trim()) return
+      const name = await prompt({
+        title: t('refinery.importLibraryNamePrompt'),
+        defaultValue: defaultName,
+        confirmText: t('common.ok'),
+        cancelText: t('cancel'),
+      })
+      if (!name?.trim()) return
 
       setSkillsLoading(true)
       try {
@@ -803,19 +857,37 @@ export default function RefineryPanel({
         setSkillsLoading(false)
       }
     },
-    [invokeTauri, isTauri, loadManagedSkills, t],
+    [invokeTauri, isTauri, loadManagedSkills, prompt, t],
   )
 
   const importLibrarySkillFromGit = useCallback(async () => {
     if (!isTauri) return
-    const repoUrl = window.prompt(t('refinery.importLibraryGitPrompt'), '') ?? ''
-    if (!repoUrl.trim()) return
+    const repoUrl = await prompt({
+      title: t('refinery.importLibraryGitPrompt'),
+      defaultValue: '',
+      confirmText: t('common.ok'),
+      cancelText: t('cancel'),
+      monospace: true,
+    })
+    if (!repoUrl?.trim()) return
     const defaultName = fileNameFromPath(repoUrl.trim())
       .replace(/\.git$/i, '')
       .replace(/[^A-Za-z0-9_.-]+/g, '-')
-    const name = window.prompt(t('refinery.importLibraryNamePrompt'), defaultName) ?? ''
-    if (!name.trim()) return
-    const subpath = window.prompt(t('refinery.importLibraryGitSubpathPrompt'), '') ?? ''
+    const name = await prompt({
+      title: t('refinery.importLibraryNamePrompt'),
+      defaultValue: defaultName,
+      confirmText: t('common.ok'),
+      cancelText: t('cancel'),
+    })
+    if (!name?.trim()) return
+    const subpath =
+      (await prompt({
+        title: t('refinery.importLibraryGitSubpathPrompt'),
+        defaultValue: '',
+        confirmText: t('common.ok'),
+        cancelText: t('cancel'),
+        monospace: true,
+      })) ?? ''
 
     setSkillsLoading(true)
     try {
@@ -831,7 +903,7 @@ export default function RefineryPanel({
     } finally {
       setSkillsLoading(false)
     }
-  }, [invokeTauri, isTauri, loadManagedSkills, t])
+  }, [invokeTauri, isTauri, loadManagedSkills, prompt, t])
 
   const loadCodexSkills = useCallback(async () => {
     if (!isTauri) return
@@ -963,12 +1035,13 @@ export default function RefineryPanel({
         })
         setSnapshot(snap)
       } catch (err) {
-        setError(err instanceof Error ? err.message : String(err))
+        const message = err instanceof Error ? err.message : String(err)
+        setError(localizeFsError(message, t))
       } finally {
         setLoading(false)
       }
     },
-    [invokeTauri, isTauri],
+    [invokeTauri, isTauri, t],
   )
 
   const onSelectSkill = useCallback(
@@ -993,12 +1066,13 @@ export default function RefineryPanel({
         })
         setFilePreview({ path, content })
       } catch (err) {
-        setError(err instanceof Error ? err.message : String(err))
+        const message = err instanceof Error ? err.message : String(err)
+        setError(localizeFsError(message, t))
       } finally {
         setLoading(false)
       }
     },
-    [invokeTauri, isTauri],
+    [invokeTauri, isTauri, t],
   )
 
   const onSelectLocalDir = useCallback(
@@ -1013,12 +1087,13 @@ export default function RefineryPanel({
         const snap = await invokeTauri<SkillSnapshot>('get_path_snapshot', { path })
         setSnapshot(snap)
       } catch (err) {
-        setError(err instanceof Error ? err.message : String(err))
+        const message = err instanceof Error ? err.message : String(err)
+        setError(localizeFsError(message, t))
       } finally {
         setLoading(false)
       }
     },
-    [invokeTauri, isTauri],
+    [invokeTauri, isTauri, t],
   )
 
   const importLocalFiles = useCallback(async () => {
@@ -1670,27 +1745,33 @@ export default function RefineryPanel({
     try {
       const home = await invokeTauri<string>('fs_get_home')
       const defaultPath = exportEntryFile.trim() || 'AGENTS.md'
-      const dest = window.prompt(
-        t('refinery.saveOptimizedTitle'),
-        `${home.replace(/\\/+$/, '')}/${defaultPath}`,
-      )
-      if (!dest) return
+      const dest = await prompt({
+        title: t('refinery.saveOptimizedTitle'),
+        defaultValue: `${home.replace(/[\\/]+$/, '')}/${defaultPath}`,
+        confirmText: t('common.save'),
+        cancelText: t('cancel'),
+        monospace: true,
+      })
+      if (!dest?.trim()) return
 
       try {
         await invokeTauri('write_text_file', {
-          path: dest,
+          path: dest.trim(),
           content: exportOptimizedFinal,
           overwrite: false,
         })
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err)
         if (msg.includes('already exists')) {
-          const ok = window.confirm(
-            `${t('refinery.confirmOverwriteTitle')}\n\n${t('refinery.confirmOverwrite')}`,
-          )
+          const ok = await confirm({
+            title: t('refinery.confirmOverwriteTitle'),
+            body: t('refinery.confirmOverwrite'),
+            confirmText: t('common.overwrite'),
+            cancelText: t('cancel'),
+          })
           if (!ok) return
           await invokeTauri('write_text_file', {
-            path: dest,
+            path: dest.trim(),
             content: exportOptimizedFinal,
             overwrite: true,
           })
@@ -1704,11 +1785,13 @@ export default function RefineryPanel({
       toast.error(err instanceof Error ? err.message : String(err))
     }
   }, [
+    confirm,
     exportEntryFile,
     exportOptimizedFinal,
     exportPendingDiffs,
     invokeTauri,
     isTauri,
+    prompt,
     t,
   ])
 
@@ -2450,27 +2533,33 @@ export default function RefineryPanel({
 
     try {
       const home = await invokeTauri<string>('fs_get_home')
-      const dest = window.prompt(
-        t('refinery.saveOptimizedTitle'),
-        `${home.replace(/\\/+$/, '')}/SKILL.md`,
-      )
-      if (!dest) return
+      const dest = await prompt({
+        title: t('refinery.saveOptimizedTitle'),
+        defaultValue: `${home.replace(/[\\/]+$/, '')}/SKILL.md`,
+        confirmText: t('common.save'),
+        cancelText: t('cancel'),
+        monospace: true,
+      })
+      if (!dest?.trim()) return
 
       try {
         await invokeTauri('write_text_file', {
-          path: dest,
+          path: dest.trim(),
           content: exportSkillOptimizedFinal,
           overwrite: false,
         })
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err)
         if (msg.includes('already exists')) {
-          const ok = window.confirm(
-            `${t('refinery.confirmOverwriteTitle')}\n\n${t('refinery.confirmOverwrite')}`,
-          )
+          const ok = await confirm({
+            title: t('refinery.confirmOverwriteTitle'),
+            body: t('refinery.confirmOverwrite'),
+            confirmText: t('common.overwrite'),
+            cancelText: t('cancel'),
+          })
           if (!ok) return
           await invokeTauri('write_text_file', {
-            path: dest,
+            path: dest.trim(),
             content: exportSkillOptimizedFinal,
             overwrite: true,
           })
@@ -2484,10 +2573,12 @@ export default function RefineryPanel({
       toast.error(err instanceof Error ? err.message : String(err))
     }
   }, [
+    confirm,
     exportSkillOptimizedFinal,
     exportSkillPendingDiffs,
     invokeTauri,
     isTauri,
+    prompt,
     t,
   ])
 
@@ -2944,8 +3035,25 @@ export default function RefineryPanel({
                       style={{ cursor: 'pointer' }}
                     >
                       <div className="analytics-cell analytics-skill-cell" role="cell">
-                        <div className="analytics-skill-name">{skill.name}</div>
-                        <div className="analytics-skill-id">{skill.source_type}</div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                          <div className="analytics-skill-name" style={{ flex: 1, minWidth: 0 }}>
+                            {skill.name}
+                          </div>
+                          <button
+                            className="icon-btn icon-btn-danger"
+                            style={{ width: 28, height: 28 }}
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              void deleteLibrarySkill(skill)
+                            }}
+                            title={t('refinery.removeFromLibrary')}
+                            aria-label={t('refinery.removeFromLibrary')}
+                          >
+                            <Trash2 size={14} aria-hidden="true" />
+                          </button>
+                        </div>
+                        <div className="analytics-skill-id">{labelSourceType(skill.source_type)}</div>
                       </div>
                     </div>
                   ))}
@@ -3139,26 +3247,35 @@ export default function RefineryPanel({
         </div>
       </div>
 
-      {showExportWorkRule ? (
-        <div className="modal-backdrop" onClick={() => (exportLoading ? null : closeExportWorkRule())}>
-          <div className="modal modal-4xl" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <div className="modal-title">{t('refinery.exportWorkRule')}</div>
-              <button
+	      {showExportWorkRule ? (
+	        <div className="modal-backdrop" onClick={() => (exportLoading ? null : closeExportWorkRule())}>
+	          <div
+	            className={`modal modal-4xl${
+	              exportMode === 'analysis' && exportOptimized.trim() && exportPendingDiffs > 0 ? ' modal--fill' : ''
+	            }`}
+	            onClick={(e) => e.stopPropagation()}
+	          >
+	            <div className="modal-header">
+	              <div className="modal-title">{t('refinery.exportWorkRule')}</div>
+	              <button
                 className="modal-close"
                 type="button"
                 onClick={closeExportWorkRule}
                 aria-label={t('close')}
                 disabled={exportLoading}
               >
-                ✕
-              </button>
-            </div>
-            <div className="modal-body">
-              <div className="tabs" style={{ marginTop: 0 }}>
-                <button
-                  className={`tab-item${exportMode === 'fusion' ? ' active' : ''}`}
-                  type="button"
+	                ✕
+	              </button>
+	            </div>
+	            <div
+	              className={`modal-body${
+	                exportMode === 'analysis' && exportOptimized.trim() && exportPendingDiffs > 0 ? ' modal-body--no-scroll' : ''
+	              }`}
+	            >
+	              <div className="tabs" style={{ marginTop: 0 }}>
+	                <button
+	                  className={`tab-item${exportMode === 'fusion' ? ' active' : ''}`}
+	                  type="button"
                   onClick={() => setExportMode('fusion')}
                   disabled={exportLoading}
                 >
@@ -3222,8 +3339,8 @@ export default function RefineryPanel({
 	                    </div>
 	                  </div>
 
-	                  {exportOptimized.trim() && exportPendingDiffs > 0 ? (
-	                    <div className="refinery-diff-pane">
+		                  {exportOptimized.trim() && exportPendingDiffs > 0 ? (
+	                    <div className="refinery-diff-pane refinery-diff-pane--fill">
 	                      <div className="refinery-diff-title-row">
 	                        <div className="refinery-diff-title">{t('refinery.diffOptimized')}</div>
 	                        <button
@@ -3244,12 +3361,23 @@ export default function RefineryPanel({
 	                            original={exportContent}
 	                            modified={exportOptimizedCandidate}
 	                            language="markdown"
-	                            height="min(70vh, 680px)"
+	                            height="100%"
 	                            className="monaco-diff-root"
 	                            onMount={(editor, monaco) => {
 	                              cleanupWorkRuleDiffMouse()
 	                              workRuleDiffEditorRef.current = editor as MonacoStandaloneDiffEditorWithHost
 	                              exportDiffMonacoRef.current = monaco as MonacoApi
+
+	                              const layoutSoon = () => {
+	                                try {
+	                                  ;(editor as unknown as { layout?: () => void }).layout?.()
+	                                } catch {
+	                                  // ignore layout failures
+	                                }
+	                              }
+	                              requestAnimationFrame(layoutSoon)
+	                              setTimeout(layoutSoon, 50)
+	                              setTimeout(layoutSoon, 250)
 
 	                              const ed = workRuleDiffEditorRef.current
 	                              const original = ed.getOriginalEditor()
@@ -3727,76 +3855,88 @@ export default function RefineryPanel({
 	                          </div>
 	                        )}
 	                      </div>
-	                    </div>
-	                  </div>
-	                </div>
-	              )}
-	              {exportMode === 'analysis' ? (
-	                exportOptimizedFinal.trim() && exportPendingDiffs === 0 ? (
-	                  <div className="modal-footer">
-	                    <button
-	                      className="btn btn-primary"
-	                      type="button"
-	                      onClick={() => void saveWorkRuleOptimized()}
-	                      disabled={exportLoading}
-	                    >
-	                      {t('refinery.saveOptimized')}
-	                    </button>
-	                  </div>
-	                ) : null
-	              ) : (
+		                    </div>
+		                  </div>
+		                </div>
+		              )}
+	            </div>
+
+	            {exportMode === 'analysis' ? (
+	              exportOptimizedFinal.trim() && exportPendingDiffs === 0 ? (
 	                <div className="modal-footer">
-	                  <button
-	                    className="btn btn-secondary"
-	                    type="button"
-	                    onClick={() => void runWorkRuleLlm()}
-	                    disabled={exportLoading}
-	                  >
-	                    {t('refinery.runFusion')}
-	                  </button>
-	                  <button
-	                    className="btn btn-secondary"
-	                    type="button"
-	                    onClick={closeExportWorkRule}
-	                    disabled={exportLoading}
-	                  >
-	                    {t('cancel')}
-	                  </button>
 	                  <button
 	                    className="btn btn-primary"
 	                    type="button"
-	                    onClick={() => void onSubmitExportWorkRule()}
+	                    onClick={() => void saveWorkRuleOptimized()}
 	                    disabled={exportLoading}
 	                  >
-	                    {t('workRules.create')}
+	                    {t('refinery.saveOptimized')}
 	                  </button>
 	                </div>
-	              )}
-            </div>
-          </div>
-        </div>
-      ) : null}
+	              ) : null
+	            ) : (
+	              <div className="modal-footer">
+	                <button
+	                  className="btn btn-secondary"
+	                  type="button"
+	                  onClick={() => void runWorkRuleLlm()}
+	                  disabled={exportLoading}
+	                >
+	                  {t('refinery.runFusion')}
+	                </button>
+	                <button
+	                  className="btn btn-secondary"
+	                  type="button"
+	                  onClick={closeExportWorkRule}
+	                  disabled={exportLoading}
+	                >
+	                  {t('cancel')}
+	                </button>
+	                <button
+	                  className="btn btn-primary"
+	                  type="button"
+	                  onClick={() => void onSubmitExportWorkRule()}
+	                  disabled={exportLoading}
+	                >
+	                  {t('workRules.create')}
+	                </button>
+	              </div>
+	            )}
+	          </div>
+	        </div>
+	      ) : null}
 
-      {showExportSkill ? (
-        <div className="modal-backdrop" onClick={() => (exportSkillLoading ? null : closeExportSkill())}>
-          <div className="modal modal-4xl" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <div className="modal-title">{t('refinery.exportSkill')}</div>
-              <button
+	      {showExportSkill ? (
+	        <div className="modal-backdrop" onClick={() => (exportSkillLoading ? null : closeExportSkill())}>
+	          <div
+	            className={`modal modal-4xl${
+	              exportSkillMode === 'analysis' && exportSkillOptimized.trim() && exportSkillPendingDiffs > 0 ? ' modal--fill' : ''
+	            }`}
+	            onClick={(e) => e.stopPropagation()}
+	          >
+	            <div className="modal-header">
+	              <div className="modal-title">{t('refinery.exportSkill')}</div>
+	              <button
                 className="modal-close"
                 type="button"
                 onClick={closeExportSkill}
                 aria-label={t('close')}
                 disabled={exportSkillLoading}
               >
-                ✕
-              </button>
-            </div>
-            <div className="modal-body">
-              <div className="tabs" style={{ marginTop: 0 }}>
-                <button
-                  className={`tab-item${exportSkillMode === 'fusion' ? ' active' : ''}`}
-                  type="button"
+	                ✕
+	              </button>
+	            </div>
+	            <div
+	              className={`modal-body${
+	                exportSkillMode === 'analysis' && exportSkillOptimized.trim() && exportSkillPendingDiffs > 0
+	                  ? ' modal-body--no-scroll'
+	                  : ''
+	              }`}
+	            >
+	              <div className="tabs" style={{ marginTop: 0 }}>
+	                <button
+	                  className={`tab-item${exportSkillMode === 'fusion' ? ' active' : ''}`}
+	                  type="button"
                   onClick={() => setExportSkillMode('fusion')}
                   disabled={exportSkillLoading}
                 >
@@ -3859,11 +3999,11 @@ export default function RefineryPanel({
 	                    </div>
 	                  </div>
 
-	                  {exportSkillOptimized.trim() && exportSkillPendingDiffs > 0 ? (
-	                    <div className="refinery-diff-pane">
-	                      <div className="refinery-diff-title-row">
-	                        <div className="refinery-diff-title">{t('refinery.diffOptimized')}</div>
-	                        <button
+		                  {exportSkillOptimized.trim() && exportSkillPendingDiffs > 0 ? (
+		                    <div className="refinery-diff-pane refinery-diff-pane--fill">
+		                      <div className="refinery-diff-title-row">
+		                        <div className="refinery-diff-title">{t('refinery.diffOptimized')}</div>
+		                        <button
 	                          className="btn btn-secondary btn-sm"
 	                          type="button"
 	                          onClick={() => {
@@ -3875,23 +4015,34 @@ export default function RefineryPanel({
 	                          {t('refinery.backToAnalysis')}
 	                        </button>
 	                      </div>
-	                      <div className="refinery-monaco-diff-stack">
-	                        <div className="refinery-monaco-editor">
-	                          <MonacoDiffEditor
-	                            original={exportSkillContent}
-	                            modified={exportSkillOptimizedCandidate}
-	                            language="markdown"
-	                            height="min(70vh, 680px)"
-	                            className="monaco-diff-root"
-	                            onMount={(editor, monaco) => {
-	                              cleanupSkillDiffMouse()
-	                              skillDiffEditorRef.current = editor as MonacoStandaloneDiffEditorWithHost
-	                              exportSkillDiffMonacoRef.current = monaco as MonacoApi
+		                      <div className="refinery-monaco-diff-stack">
+		                        <div className="refinery-monaco-editor">
+		                          <MonacoDiffEditor
+		                            original={exportSkillContent}
+		                            modified={exportSkillOptimizedCandidate}
+		                            language="markdown"
+		                            height="100%"
+		                            className="monaco-diff-root"
+		                            onMount={(editor, monaco) => {
+		                              cleanupSkillDiffMouse()
+		                              skillDiffEditorRef.current = editor as MonacoStandaloneDiffEditorWithHost
+		                              exportSkillDiffMonacoRef.current = monaco as MonacoApi
 
-	                              const ed = skillDiffEditorRef.current
-	                              const original = ed.getOriginalEditor()
-	                              const modified = ed.getModifiedEditor()
-	                              const attach = (side: MonacoStandaloneEditor) => {
+		                              const layoutSoon = () => {
+		                                try {
+		                                  ;(editor as unknown as { layout?: () => void }).layout?.()
+		                                } catch {
+		                                  // ignore layout failures
+		                                }
+		                              }
+		                              requestAnimationFrame(layoutSoon)
+		                              setTimeout(layoutSoon, 50)
+		                              setTimeout(layoutSoon, 250)
+
+		                              const ed = skillDiffEditorRef.current
+		                              const original = ed.getOriginalEditor()
+		                              const modified = ed.getModifiedEditor()
+		                              const attach = (side: MonacoStandaloneEditor) => {
 	                                const disp = side.onMouseDown?.((e) => {
 	                                  const line = e.target.position?.lineNumber
 	                                  if (line) selectSkillHunkByLine(line)
@@ -4345,57 +4496,57 @@ export default function RefineryPanel({
 	                            </ReactMarkdown>
 	                          </div>
 	                        )}
-	                      </div>
-	                    </div>
-	                  </div>
-	                </div>
-	              )}
+		                      </div>
+		                    </div>
+		                  </div>
+		                </div>
+		              )}
+	            </div>
 
-	              {exportSkillMode === 'analysis' ? (
-	                exportSkillOptimizedFinal.trim() && exportSkillPendingDiffs === 0 ? (
-	                  <div className="modal-footer">
-	                    <button
-	                      className="btn btn-primary"
-	                      type="button"
-	                      onClick={() => void saveSkillOptimized()}
-	                      disabled={exportSkillLoading}
-	                    >
-	                      {t('refinery.saveOptimized')}
-	                    </button>
-	                  </div>
-	                ) : null
-	              ) : (
+	            {exportSkillMode === 'analysis' ? (
+	              exportSkillOptimizedFinal.trim() && exportSkillPendingDiffs === 0 ? (
 	                <div className="modal-footer">
-	                  <button
-	                    className="btn btn-secondary"
-	                    type="button"
-	                    onClick={() => void runSkillLlm()}
-	                    disabled={exportSkillLoading}
-	                  >
-	                    {t('refinery.runFusion')}
-	                  </button>
-	                  <button
-	                    className="btn btn-secondary"
-	                    type="button"
-	                    onClick={closeExportSkill}
-	                    disabled={exportSkillLoading}
-	                  >
-	                    {t('cancel')}
-	                  </button>
 	                  <button
 	                    className="btn btn-primary"
 	                    type="button"
-	                    onClick={() => void onSubmitExportSkill()}
+	                    onClick={() => void saveSkillOptimized()}
 	                    disabled={exportSkillLoading}
 	                  >
-	                    {t('refinery.exportSkill')}
+	                    {t('refinery.saveOptimized')}
 	                  </button>
 	                </div>
-	              )}
-            </div>
-          </div>
-        </div>
-      ) : null}
+	              ) : null
+	            ) : (
+	              <div className="modal-footer">
+	                <button
+	                  className="btn btn-secondary"
+	                  type="button"
+	                  onClick={() => void runSkillLlm()}
+	                  disabled={exportSkillLoading}
+	                >
+	                  {t('refinery.runFusion')}
+	                </button>
+	                <button
+	                  className="btn btn-secondary"
+	                  type="button"
+	                  onClick={closeExportSkill}
+	                  disabled={exportSkillLoading}
+	                >
+	                  {t('cancel')}
+	                </button>
+	                <button
+	                  className="btn btn-primary"
+	                  type="button"
+	                  onClick={() => void onSubmitExportSkill()}
+	                  disabled={exportSkillLoading}
+	                >
+	                  {t('refinery.exportSkill')}
+	                </button>
+	              </div>
+	            )}
+	          </div>
+	        </div>
+	      ) : null}
 
       <PathPickerModal
         open={showPickFiles}

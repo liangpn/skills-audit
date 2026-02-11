@@ -14,6 +14,7 @@ export type CodexScanStats = {
   parse_errors: number
   matched_use_skill: number
   skipped_skill_not_found: number
+  missing_skill_dir?: number
   duplicate_events: number
   retention_deleted: number
   now_ms: number
@@ -31,6 +32,7 @@ export type SkillUsageLeaderboardRow = {
   projects: number
   tools: number
   last_ts_ms: number
+  installed?: boolean
 }
 
 export type SkillUsageProjectRow = {
@@ -43,4 +45,3 @@ export type CodexSessionDay = {
   day: string
   files: number
 }
-

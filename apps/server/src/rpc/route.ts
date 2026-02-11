@@ -1,8 +1,8 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
-import { getRpc } from "./registry";
-import type { RpcErr, RpcRequest, RpcResponse } from "./types";
+import { getRpc } from "./registry.js";
+import type { RpcErr, RpcRequest, RpcResponse } from "./types.js";
 
 const RpcRequestSchema = z.object({
   command: z.string().min(1),
@@ -35,4 +35,3 @@ export function registerRpcRoute(app: FastifyInstance) {
     }
   });
 }
-

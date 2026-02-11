@@ -5,6 +5,7 @@ import { Download, FileUp, Pencil, Trash2 } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import PathPickerModal from '../fs/PathPickerModal'
+import { useDialog } from '../common/DialogProvider'
 
 type WorkRuleEntry = {
   name: string
@@ -43,6 +44,7 @@ type WorkRulesPanelProps = {
 const fileNameFromPath = (path: string) => path.split(/[/\\\\]/).filter(Boolean).pop() ?? path
 
 export default function WorkRulesPanel({ isTauri, invokeTauri, t }: WorkRulesPanelProps) {
+  const { confirm } = useDialog()
   const [rules, setRules] = useState<WorkRuleEntry[]>([])
   const [loading, setLoading] = useState(false)
   const [showCreate, setShowCreate] = useState(false)
@@ -250,7 +252,12 @@ export default function WorkRulesPanel({ isTauri, invokeTauri, t }: WorkRulesPan
         toast.error(t('errors.notTauri'))
         return
       }
-      const ok = window.confirm(t('workRules.confirmDelete', { name }))
+      const ok = await confirm({
+        title: t('workRules.confirmDelete', { name }),
+        confirmText: t('common.delete'),
+        cancelText: t('cancel'),
+        destructive: true,
+      })
       if (!ok) return
 
       setLoading(true)
@@ -264,7 +271,7 @@ export default function WorkRulesPanel({ isTauri, invokeTauri, t }: WorkRulesPan
         setLoading(false)
       }
     },
-    [invokeTauri, isTauri, loadRules, t],
+    [confirm, invokeTauri, isTauri, loadRules, t],
   )
 
   const openExport = useCallback((name: string, entryFile: string) => {
@@ -449,8 +456,8 @@ export default function WorkRulesPanel({ isTauri, invokeTauri, t }: WorkRulesPan
                         onDoubleClick={(e) => e.stopPropagation()}
                         onClick={() => void onDeleteRule(rule.name)}
                         disabled={loading}
-                        title={t('delete')}
-                        aria-label={t('delete')}
+                        title={t('common.delete')}
+                        aria-label={t('common.delete')}
                       >
                         <Trash2 size={16} aria-hidden="true" />
                       </button>
@@ -780,4 +787,3 @@ export default function WorkRulesPanel({ isTauri, invokeTauri, t }: WorkRulesPan
     </div>
   )
 }
-

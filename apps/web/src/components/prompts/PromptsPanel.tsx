@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { useDialog } from '../common/DialogProvider'
 
 type LlmPrompt = {
   id: string
@@ -20,6 +21,7 @@ type PromptsPanelProps = {
 }
 
 export default function PromptsPanel({ isTauri, invokeTauri, t }: PromptsPanelProps) {
+  const { confirm } = useDialog()
   const [prompts, setPrompts] = useState<LlmPrompt[]>([])
   const [loading, setLoading] = useState(false)
 
@@ -152,7 +154,13 @@ export default function PromptsPanel({ isTauri, invokeTauri, t }: PromptsPanelPr
         toast.error(t('errors.notTauri'))
         return
       }
-      if (!confirm(t('prompts.confirmDelete'))) return
+      const ok = await confirm({
+        title: t('prompts.confirmDelete'),
+        confirmText: t('common.delete'),
+        cancelText: t('cancel'),
+        destructive: true,
+      })
+      if (!ok) return
       setLoading(true)
       try {
         await invokeTauri('delete_llm_prompt', { id })
@@ -164,7 +172,7 @@ export default function PromptsPanel({ isTauri, invokeTauri, t }: PromptsPanelPr
         setLoading(false)
       }
     },
-    [invokeTauri, isTauri, loadPrompts, t],
+    [confirm, invokeTauri, isTauri, loadPrompts, t],
   )
 
   if (!isTauri) {
@@ -363,4 +371,3 @@ export default function PromptsPanel({ isTauri, invokeTauri, t }: PromptsPanelPr
     </div>
   )
 }
-

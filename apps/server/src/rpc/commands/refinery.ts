@@ -3,11 +3,11 @@ import fs from "node:fs/promises";
 import { v4 as uuidv4 } from "uuid";
 import { z } from "zod";
 
-import { readSkillSnapshot } from "../../core/fs/snapshot";
-import { cloneToGitCache, normalizeRepoUrl, resolveRepoSubpath } from "../../core/git/gitCache";
-import { listCodexInstalledSkills } from "../../core/codex/installedSkills";
-import { exportSkillToCodexRoot } from "../../core/refinery/exportSkill";
-import { registerRpc } from "../registry";
+import { readSkillSnapshot } from "../../core/fs/snapshot.js";
+import { cloneToGitCache, normalizeRepoUrl, resolveRepoSubpath } from "../../core/git/gitCache.js";
+import { listCodexInstalledSkills } from "../../core/codex/installedSkills.js";
+import { exportSkillToCodexRoot } from "../../core/refinery/exportSkill.js";
+import { registerRpc } from "../registry.js";
 
 type LibrarySkillRow = {
   id: string;
@@ -190,6 +190,14 @@ export function registerRefineryCommands(deps: { db: Knex }) {
 
     await db<LibrarySkillRow>("library_skills").insert(row);
     return row;
+  });
+
+  registerRpc("delete_library_skill", async (args) => {
+    const parsed = z.object({ id: z.string() }).strict().parse(args ?? {});
+    const id = parsed.id.trim();
+    if (!id) throw new Error("id is empty");
+    const deleted = await db<LibrarySkillRow>("library_skills").where({ id }).del();
+    if (!deleted) throw new Error(`skill not found: ${id}`);
   });
 
   // Compatibility alias for existing RefineryPanel implementation (from skills-hub).

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { TFunction } from 'i18next'
 import { toast } from 'sonner'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
+import { useDialog } from '../common/DialogProvider'
 
 type LlmProvider = {
   id: string
@@ -35,6 +36,7 @@ const providerTypeLabel = (t: TFunction, type: string) => {
 }
 
 export default function ProvidersPanel({ isTauri, invokeTauri, t }: ProvidersPanelProps) {
+  const { confirm } = useDialog()
   const [providers, setProviders] = useState<LlmProvider[]>([])
   const [loading, setLoading] = useState(false)
 
@@ -208,7 +210,13 @@ export default function ProvidersPanel({ isTauri, invokeTauri, t }: ProvidersPan
         toast.error(t('errors.notTauri'))
         return
       }
-      if (!confirm(t('agents.confirmDeleteProvider'))) return
+      const ok = await confirm({
+        title: t('agents.confirmDeleteProvider'),
+        confirmText: t('common.delete'),
+        cancelText: t('cancel'),
+        destructive: true,
+      })
+      if (!ok) return
       setLoading(true)
       try {
         await invokeTauri('delete_llm_provider', { id })
@@ -220,7 +228,7 @@ export default function ProvidersPanel({ isTauri, invokeTauri, t }: ProvidersPan
         setLoading(false)
       }
     },
-    [invokeTauri, isTauri, loadProviders, t],
+    [confirm, invokeTauri, isTauri, loadProviders, t],
   )
 
   const providersBody = useMemo(() => {

@@ -2,10 +2,10 @@ import type { Knex } from "knex";
 import { v4 as uuidv4 } from "uuid";
 import { z } from "zod";
 
-import { defaultBaseUrlForType } from "../../core/llm/baseUrls";
-import { buildLlmUserPrompt } from "../../core/llm/promptBuilder";
-import { runLlm } from "../../core/llm/runLlm";
-import { registerRpc } from "../registry";
+import { defaultBaseUrlForType } from "../../core/llm/baseUrls.js";
+import { buildLlmUserPrompt } from "../../core/llm/promptBuilder.js";
+import { runLlm } from "../../core/llm/runLlm.js";
+import { registerRpc } from "../registry.js";
 
 type LlmProviderRow = {
   id: string;
@@ -514,4 +514,3 @@ export function registerLlmCommands(deps: { db: Knex }) {
     });
   });
 }
-

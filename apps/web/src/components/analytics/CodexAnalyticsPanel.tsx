@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import type { TFunction } from 'i18next'
 import { RefreshCw, Trash2 } from 'lucide-react'
+import { toast } from 'sonner'
 import type {
   ClearCodexAnalyticsResult,
   CodexAnalyticsConfig,
@@ -174,6 +175,7 @@ const CodexAnalyticsPanel = ({ invokeTauri, t }: CodexAnalyticsPanelProps) => {
     const days = selectedDayRows.map((d) => d.day)
     if (days.length === 0) {
       setError(t('analytics.backfillSelectHint'))
+      toast.error(t('analytics.backfillSelectHint'))
       return
     }
     setLoadingScan(true)
@@ -182,6 +184,25 @@ const CodexAnalyticsPanel = ({ invokeTauri, t }: CodexAnalyticsPanelProps) => {
     try {
       const stats = await invokeTauri<CodexScanStats>('backfill_codex_analytics', { days })
       setScanStats(stats)
+      toast.success(
+        t('analytics.scanSummary', {
+          files: stats.scanned_files,
+          lines: stats.processed_lines,
+          events: stats.new_events,
+          errors: stats.parse_errors,
+        }),
+      )
+      const missing = stats.missing_skill_dir ?? 0
+      if (stats.matched_use_skill > 0 || missing > 0 || stats.skipped_skill_not_found > 0 || stats.duplicate_events > 0) {
+        toast.message(
+          t('analytics.scanDebug', {
+            matched: stats.matched_use_skill,
+            missing,
+            skipped: stats.skipped_skill_not_found,
+            dups: stats.duplicate_events,
+          }),
+        )
+      }
       await loadConfig()
       await loadLeaderboard()
       if (selectedSkillId) {
@@ -255,6 +276,7 @@ const CodexAnalyticsPanel = ({ invokeTauri, t }: CodexAnalyticsPanelProps) => {
     if (!scanStats) return ''
     return t('analytics.scanDebug', {
       matched: scanStats.matched_use_skill,
+      missing: scanStats.missing_skill_dir ?? 0,
       skipped: scanStats.skipped_skill_not_found,
       dups: scanStats.duplicate_events,
     })
@@ -267,44 +289,39 @@ const CodexAnalyticsPanel = ({ invokeTauri, t }: CodexAnalyticsPanelProps) => {
     return t('analytics.lastScan', { when: formatRelative(t, when) })
   }, [config?.enabled, config?.last_scan_ms, t])
 
-  return (
-    <div className="analytics-page">
-      <div className="analytics-grid">
-        <div className="analytics-card">
-          <div className="analytics-card-title">{t('analytics.settingsTitle')}</div>
+	  return (
+	    <div className="analytics-page">
+	      <div className="analytics-grid">
+	        <div className="analytics-card">
+	          <div className="analytics-card-title">{t('analytics.settingsTitle')}</div>
 
-          {error ? <div className="analytics-error">{error}</div> : null}
+	          {error ? <div className="analytics-error">{error}</div> : null}
 
-          <div className="analytics-actions">
-            <button className="btn btn-secondary" type="button" onClick={() => void loadConfig()} disabled={loadingConfig}>
-              {t('refresh')}
-            </button>
-            <button className="btn btn-secondary" type="button" onClick={() => void scanNow()} disabled={loadingScan || !config?.enabled}>
-              <RefreshCw size={16} />
-              {t('refresh')}
-            </button>
-            <button className="btn btn-secondary btn-danger" type="button" onClick={() => void clearData()} disabled={loadingScan}>
-              <Trash2 size={16} />
-              {t('analytics.clearData')}
-            </button>
-          </div>
+	          <div className="analytics-actions">
+	            <button className="btn btn-secondary" type="button" onClick={() => void loadConfig()} disabled={loadingConfig}>
+	              {t('refresh')}
+	            </button>
+	            <button
+	              className="btn btn-secondary"
+	              type="button"
+	              onClick={() => void scanNow()}
+	              disabled={loadingScan || !config?.enabled}
+	              title={!config?.enabled ? t('analytics.scanDisabled') : undefined}
+	            >
+	              <RefreshCw size={16} />
+	              {loadingScan ? t('analytics.loading') : t('scanNow')}
+	            </button>
+	            <button className="btn btn-secondary btn-danger" type="button" onClick={() => void clearData()} disabled={loadingScan}>
+	              <Trash2 size={16} />
+	              {t('analytics.clearData')}
+	            </button>
+	          </div>
 
-          <div className="analytics-note">
-            <div className="analytics-note-title">{t('analytics.howItWorksTitle')}</div>
-            <ul className="analytics-note-list">
-              <li>{t('analytics.howItWorks1')}</li>
-              <li>{t('analytics.howItWorks2')}</li>
-              <li>{t('analytics.howItWorks5')}</li>
-              <li>{t('analytics.howItWorks3')}</li>
-              <li>{t('analytics.howItWorks4')}</li>
-            </ul>
-          </div>
-
-          <div className="analytics-settings">
-            <div className="analytics-setting">
-              <div className="analytics-setting-title">{t('analytics.enableTitle')}</div>
-              <div className="analytics-setting-desc">{t('analytics.enableDesc')}</div>
-              <label className="toggle">
+	          <div className="analytics-settings">
+	            <div className="analytics-setting">
+	              <div className="analytics-setting-title">{t('analytics.enableTitle')}</div>
+	              <div className="analytics-setting-desc">{t('analytics.enableDesc')}</div>
+	              <label className="toggle">
                 <input
                   type="checkbox"
                   checked={Boolean(config?.enabled)}
@@ -380,205 +397,225 @@ const CodexAnalyticsPanel = ({ invokeTauri, t }: CodexAnalyticsPanelProps) => {
             </div>
           </div>
 
-          {statusText ? <div className="analytics-note">{statusText}</div> : null}
-          {debugText ? <div className="analytics-note">{debugText}</div> : null}
-          <div className="analytics-note">{lastScanText}</div>
-        </div>
+	          {statusText ? <div className="analytics-note">{statusText}</div> : null}
+	          {debugText ? <div className="analytics-note">{debugText}</div> : null}
+	          <div className="analytics-note">{lastScanText}</div>
 
-        <div className="analytics-card">
-          <div className="analytics-card-title">{t('analytics.leaderboardTitle')}</div>
+	          <div className="analytics-backfill">
+	            <div className="analytics-backfill-head">
+	              <div className="analytics-backfill-title">{t('analytics.backfillTitle')}</div>
+	              <div className="analytics-backfill-actions">
+	                <button
+	                  className="btn btn-secondary"
+	                  type="button"
+	                  onClick={() => void loadSessionDays()}
+	                  disabled={loadingDays || loadingScan || !config?.enabled}
+	                  title={!config?.enabled ? t('analytics.backfillDisabled') : undefined}
+	                >
+	                  {t('analytics.backfillLoadDays')}
+	                </button>
+	                <button
+	                  className="btn btn-secondary"
+	                  type="button"
+	                  onClick={() => {
+	                    const next: Record<string, boolean> = {}
+	                    availableDays.forEach((d) => (next[d.day] = true))
+	                    setSelectedDays(next)
+	                  }}
+	                  disabled={loadingScan || availableDays.length === 0}
+	                >
+	                  {t('analytics.backfillSelectAll')}
+	                </button>
+	                <button
+	                  className="btn btn-secondary"
+	                  type="button"
+	                  onClick={() => setSelectedDays({})}
+	                  disabled={loadingScan || selectedDayCount === 0}
+	                >
+	                  {t('analytics.backfillClear')}
+	                </button>
+	              </div>
+	            </div>
 
-          <div className="analytics-actions" style={{ justifyContent: 'space-between' }}>
-            <div className="form-group" style={{ marginBottom: 0, maxWidth: 220 }}>
-              <label className="label">{t('analytics.rangeTitle')}</label>
-              <select className="input" value={range} onChange={(e) => setRange(e.target.value as any)}>
-                <option value="24h">{t('analytics.range24h')}</option>
-                <option value="7d">{t('analytics.range7d')}</option>
-                <option value="all">{t('analytics.rangeAll')}</option>
-              </select>
-            </div>
-          </div>
+	            <div className="helper-text">{t('analytics.backfillDesc')}</div>
 
-          {leaderboard.length === 0 ? (
-            <div className="analytics-empty">{t('analytics.noData')}</div>
-          ) : (
-            <div className="analytics-table" role="table">
-              <div className="analytics-row analytics-row-head" role="row">
-                <div className="analytics-cell" role="columnheader">
-                  {t('analytics.colSkill')}
-                </div>
-                <div className="analytics-cell" role="columnheader">
-                  {t('analytics.colCalls')}
-                </div>
-                <div className="analytics-cell" role="columnheader">
-                  {t('analytics.colProjects')}
-                </div>
-                <div className="analytics-cell" role="columnheader">
-                  {t('analytics.colTools')}
-                </div>
-                <div className="analytics-cell" role="columnheader">
-                  {t('analytics.colLastUsed')}
-                </div>
-              </div>
-              {leaderboard.map((row) => (
-                <div
-                  className={`analytics-row analytics-row-body${selectedSkillId === row.skill_id ? ' selected' : ''}`}
-                  role="row"
-                  key={row.skill_id}
-                  onClick={() => {
-                    setSelectedSkillId(row.skill_id)
-                    void loadDetails(row.skill_id)
-                  }}
-                >
-                  <div className="analytics-cell analytics-skill-cell" role="cell">
-                    <div className="analytics-skill-name">{row.skill_name}</div>
-                    <div className="analytics-skill-id">{row.skill_id}</div>
-                  </div>
-                  <div className="analytics-cell" role="cell">
-                    {row.calls}
-                  </div>
-                  <div className="analytics-cell" role="cell">
-                    {row.projects}
-                  </div>
-                  <div className="analytics-cell" role="cell">
-                    {row.tools}
-                  </div>
-                  <div className="analytics-cell" role="cell">
-                    {formatRelative(t, row.last_ts_ms)}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+	            {!config?.enabled ? (
+	              <div className="helper-text">{t('analytics.backfillDisabled')}</div>
+	            ) : loadingDays ? (
+	              <div className="helper-text">{t('analytics.loading')}</div>
+	            ) : availableDays.length === 0 ? (
+	              <div className="helper-text">{t('analytics.backfillNoDays')}</div>
+	            ) : (
+	              <div className="analytics-backfill-days">
+	                {availableDays.map((d) => (
+	                  <label key={d.day} className="analytics-backfill-day">
+	                    <input
+	                      type="checkbox"
+	                      checked={Boolean(selectedDays[d.day])}
+	                      onChange={(e) => setSelectedDays((prev) => ({ ...prev, [d.day]: e.target.checked }))}
+	                    />
+	                    <span className="analytics-backfill-day-label mono">{d.day}</span>
+	                    <span className="analytics-backfill-day-meta mono">{d.files}</span>
+	                  </label>
+	                ))}
+	              </div>
+	            )}
 
-        <div className="analytics-card">
-          <div className="analytics-card-title">{t('analytics.detailsTitle')}</div>
+	            <div className="analytics-backfill-footer">
+	              <div className="helper-text">{t('analytics.backfillSelectedSummary', { days: selectedDayCount, files: selectedFileCount })}</div>
+	              <button
+	                className="btn btn-primary"
+	                type="button"
+	                onClick={() => void backfillSelectedDays()}
+	                disabled={loadingScan || !config?.enabled || availableDays.length === 0 || selectedDayCount === 0}
+	                title={!config?.enabled ? t('analytics.backfillDisabled') : undefined}
+	              >
+	                {loadingScan ? t('analytics.loading') : t('analytics.backfillRun')}
+	              </button>
+	            </div>
+	          </div>
 
-          {selectedSkillId ? (
-            details.length === 0 ? (
-              <div className="analytics-empty">{t('analytics.noData')}</div>
-            ) : (
-              <div className="analytics-table" role="table">
-                <div className="analytics-row analytics-row-head" role="row">
-                  <div className="analytics-cell" role="columnheader">
-                    {t('analytics.colProject')}
-                  </div>
-                  <div className="analytics-cell" role="columnheader">
-                    {t('analytics.colCalls')}
-                  </div>
-                  <div className="analytics-cell" role="columnheader">
-                    {t('analytics.colLastUsed')}
-                  </div>
-                </div>
-                {details.map((row) => (
-                  <div className="analytics-row analytics-row-body" role="row" key={row.project_path}>
-                    <div className="analytics-cell analytics-skill-cell" role="cell">
-                      <div className="analytics-skill-name">{row.project_path}</div>
+	          <div className="analytics-note">
+	            <div className="analytics-note-title">{t('analytics.howItWorksTitle')}</div>
+	            <ul className="analytics-note-list">
+	              <li>{t('analytics.howItWorks1')}</li>
+	              <li>{t('analytics.howItWorks2')}</li>
+	              <li>{t('analytics.howItWorks5')}</li>
+	              <li>{t('analytics.howItWorks3')}</li>
+	              <li>{t('analytics.howItWorks4')}</li>
+	            </ul>
+	          </div>
+	        </div>
+
+	        <div className="analytics-card">
+	          <div className="analytics-card-title">{t('analytics.leaderboardTitle')}</div>
+
+	          <div className="analytics-range-row">
+	            <div className="analytics-range-label">{t('analytics.rangeTitle')}</div>
+	            <div className="analytics-range-tabs" role="tablist">
+	              <button
+	                type="button"
+	                className={`analytics-range-tab ${range === '24h' ? 'active' : ''}`}
+	                aria-selected={range === '24h'}
+	                onClick={() => setRange('24h')}
+	              >
+	                {t('analytics.range24h')}
+	              </button>
+	              <button
+	                type="button"
+	                className={`analytics-range-tab ${range === '7d' ? 'active' : ''}`}
+	                aria-selected={range === '7d'}
+	                onClick={() => setRange('7d')}
+	              >
+	                {t('analytics.range7d')}
+	              </button>
+	              <button
+	                type="button"
+	                className={`analytics-range-tab ${range === 'all' ? 'active' : ''}`}
+	                aria-selected={range === 'all'}
+	                onClick={() => setRange('all')}
+	              >
+	                {t('analytics.rangeAll')}
+	              </button>
+	            </div>
+	          </div>
+
+	          <div className="analytics-table" role="table">
+	            <div className="analytics-row analytics-row-head" role="row">
+	              <div className="analytics-cell" role="columnheader">
+	                {t('analytics.colSkill')}
+	              </div>
+	              <div className="analytics-cell" role="columnheader">
+	                {t('analytics.colCalls')}
+	              </div>
+	              <div className="analytics-cell" role="columnheader">
+	                {t('analytics.colProjects')}
+	              </div>
+	              <div className="analytics-cell" role="columnheader">
+	                {t('analytics.colTools')}
+	              </div>
+	              <div className="analytics-cell" role="columnheader">
+	                {t('analytics.colLastUsed')}
+	              </div>
+	            </div>
+
+	            {leaderboard.length === 0 ? (
+	              <div className="analytics-empty">{t('analytics.noData')}</div>
+	            ) : (
+	              leaderboard.map((row) => (
+	                <button
+	                  className={`analytics-row analytics-row-body${selectedSkillId === row.skill_id ? ' selected' : ''}`}
+	                  type="button"
+	                  key={row.skill_id}
+	                  onClick={() => {
+	                    setSelectedSkillId(row.skill_id)
+	                    void loadDetails(row.skill_id)
+	                  }}
+	                >
+	                  <div className="analytics-cell analytics-skill-cell" role="cell">
+                    <div className="analytics-skill-name">
+                      {row.skill_name}
+                      {row.skill_id.startsWith('.system/') ? <span className="analytics-badge">{t('analytics.badgeSystem')}</span> : null}
+                      {row.installed === false ? <span className="analytics-badge">{t('analytics.badgeMissing')}</span> : null}
                     </div>
-                    <div className="analytics-cell" role="cell">
-                      {row.calls}
-                    </div>
-                    <div className="analytics-cell" role="cell">
-                      {formatRelative(t, row.last_ts_ms)}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )
-          ) : (
-            <div className="analytics-empty">{t('analytics.noDetails')}</div>
-          )}
-        </div>
+	                    <div className="analytics-skill-id mono">{row.skill_id}</div>
+	                  </div>
+	                  <div className="analytics-cell mono" role="cell">
+	                    {row.calls}
+	                  </div>
+	                  <div className="analytics-cell mono" role="cell">
+	                    {row.projects}
+	                  </div>
+	                  <div className="analytics-cell mono" role="cell">
+	                    {row.tools}
+	                  </div>
+	                  <div className="analytics-cell" role="cell">
+	                    {formatRelative(t, row.last_ts_ms)}
+	                  </div>
+	                </button>
+	              ))
+	            )}
+	          </div>
 
-        <div className="analytics-card">
-          <div className="analytics-card-title">{t('analytics.backfillTitle')}</div>
-          <div className="analytics-note">{t('analytics.backfillDesc')}</div>
-
-          <div className="analytics-actions">
-            <button
-              className="btn btn-secondary"
-              type="button"
-              onClick={() => void loadSessionDays()}
-              disabled={loadingDays || !config?.enabled}
-            >
-              {t('analytics.backfillLoadDays')}
-            </button>
-            <button
-              className="btn btn-secondary"
-              type="button"
-              onClick={() => {
-                const next: Record<string, boolean> = {}
-                availableDays.forEach((d) => (next[d.day] = true))
-                setSelectedDays(next)
-              }}
-              disabled={loadingDays || availableDays.length === 0}
-            >
-              {t('analytics.backfillSelectAll')}
-            </button>
-            <button
-              className="btn btn-secondary"
-              type="button"
-              onClick={() => setSelectedDays({})}
-              disabled={loadingDays || availableDays.length === 0}
-            >
-              {t('analytics.backfillClear')}
-            </button>
-            <button
-              className="btn btn-primary"
-              type="button"
-              onClick={() => void backfillSelectedDays()}
-              disabled={loadingScan || !config?.enabled}
-            >
-              {t('analytics.backfillRun')}
-            </button>
-          </div>
-
-          {!config?.enabled ? (
-            <div className="analytics-empty">{t('analytics.backfillDisabled')}</div>
-          ) : loadingDays ? (
-            <div className="analytics-empty">{t('analytics.loading')}</div>
-          ) : availableDays.length === 0 ? (
-            <div className="analytics-empty">{t('analytics.backfillNoDays')}</div>
-          ) : (
-            <>
-              <div className="analytics-note">
-                {t('analytics.backfillSelectedSummary', { days: selectedDayCount, files: selectedFileCount })}
-              </div>
-              <div className="analytics-table" role="table">
-                <div className="analytics-row analytics-row-head" role="row">
-                  <div className="analytics-cell" role="columnheader">
-                    {t('analytics.colProject')}
-                  </div>
-                  <div className="analytics-cell" role="columnheader" style={{ textAlign: 'right' }}>
-                    {t('analytics.colCalls')}
-                  </div>
-                </div>
-                {availableDays.map((d) => (
-                  <div className="analytics-row analytics-row-body" role="row" key={d.day}>
-                    <div className="analytics-cell analytics-skill-cell" role="cell">
-                      <label className="checkbox" style={{ gap: 8 }}>
-                        <input
-                          type="checkbox"
-                          checked={Boolean(selectedDays[d.day])}
-                          onChange={(e) => setSelectedDays((prev) => ({ ...prev, [d.day]: e.target.checked }))}
-                        />
-                        <span className="analytics-skill-name">{d.day}</span>
-                      </label>
-                    </div>
-                    <div className="analytics-cell" role="cell" style={{ textAlign: 'right' }}>
-                      {d.files}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </>
-          )}
-        </div>
-      </div>
-    </div>
-  )
-}
+	          <div className="analytics-details">
+	            <div className="analytics-details-title">{t('analytics.detailsTitle')}</div>
+	            {!selectedSkillId ? (
+	              <div className="analytics-empty">{t('analytics.noDetails')}</div>
+	            ) : details.length === 0 ? (
+	              <div className="analytics-empty">{t('analytics.noData')}</div>
+	            ) : (
+	              <div className="analytics-details-table" role="table">
+	                <div className="analytics-details-row analytics-details-head" role="row">
+	                  <div className="analytics-details-cell" role="columnheader">
+	                    {t('analytics.colProject')}
+	                  </div>
+	                  <div className="analytics-details-cell" role="columnheader">
+	                    {t('analytics.colCalls')}
+	                  </div>
+	                  <div className="analytics-details-cell" role="columnheader">
+	                    {t('analytics.colLastUsed')}
+	                  </div>
+	                </div>
+	                {details.map((row) => (
+	                  <div className="analytics-details-row analytics-details-body" role="row" key={row.project_path}>
+	                    <div className="analytics-details-cell mono" role="cell">
+	                      {row.project_path}
+	                    </div>
+	                    <div className="analytics-details-cell mono" role="cell">
+	                      {row.calls}
+	                    </div>
+	                    <div className="analytics-details-cell" role="cell">
+	                      {formatRelative(t, row.last_ts_ms)}
+	                    </div>
+	                  </div>
+	                ))}
+	              </div>
+	            )}
+	          </div>
+	        </div>
+	      </div>
+	    </div>
+	  )
+	}
 
 export default memo(CodexAnalyticsPanel)
-

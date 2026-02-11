@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 
-import { readTextFileUtf8 } from "./textFiles";
+import { readTextFileUtf8 } from "./textFiles.js";
 
 export type SkillSnapshotFile = {
   rel_path: string;
@@ -130,4 +130,3 @@ export async function readSkillSnapshot(args: {
     skill_md_error,
   };
 }
-

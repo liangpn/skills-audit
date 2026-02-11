@@ -4,13 +4,13 @@ import path from "node:path";
 import type { Knex } from "knex";
 import { z } from "zod";
 
-import { buildSkillAuditSourceMd } from "../../core/audit/skillAudit";
-import { readSkillSnapshot } from "../../core/fs/snapshot";
-import { cloneToGitCache, normalizeRepoUrl } from "../../core/git/gitCache";
-import { defaultBaseUrlForType } from "../../core/llm/baseUrls";
-import { buildLlmUserPrompt } from "../../core/llm/promptBuilder";
-import { runLlm } from "../../core/llm/runLlm";
-import { registerRpc } from "../registry";
+import { buildSkillAuditSourceMd } from "../../core/audit/skillAudit.js";
+import { readSkillSnapshot } from "../../core/fs/snapshot.js";
+import { cloneToGitCache, normalizeRepoUrl } from "../../core/git/gitCache.js";
+import { defaultBaseUrlForType } from "../../core/llm/baseUrls.js";
+import { buildLlmUserPrompt } from "../../core/llm/promptBuilder.js";
+import { runLlm } from "../../core/llm/runLlm.js";
+import { registerRpc } from "../registry.js";
 
 type GitSkillCandidate = {
   name: string;
@@ -236,4 +236,3 @@ export function registerAuditCommands(deps: { db: Knex }) {
     });
   });
 }
-

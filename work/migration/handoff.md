@@ -91,6 +91,7 @@
 - Server 启动与 RPC 注册：`skills-audit/apps/server/src/index.ts`
 - RPC 路由：`skills-audit/apps/server/src/rpc/route.ts`
 - RPC 注册表：`skills-audit/apps/server/src/rpc/registerCommands.ts`
+- Docs + Skills 架构地图（本地文档入口）：`skills-audit/work/migration/architecture-map.md`
 - LLM：`skills-audit/apps/server/src/core/llm/*`
 - Snapshot：`skills-audit/apps/server/src/core/fs/*`
 - Audit：`skills-audit/apps/server/src/core/audit/skillAudit.ts`
@@ -127,6 +128,20 @@ pnpm --filter @skills-audit/server db:migrate
 ```bash
 pnpm dev
 ```
+
+5) 快速自检（可选但推荐）
+
+```bash
+# 全仓库（apps/web + apps/server + packages/shared）
+pnpm lint
+pnpm typecheck
+
+# 仅后端（更快）
+pnpm --filter @skills-audit/server lint
+pnpm --filter @skills-audit/server typecheck
+```
+
+> 说明：当前仓库尚未配置自动化单测（无 `pnpm test`）；功能回归以 `work/**/test-plan.md` 为准。
 
 5) 按规格验收
 
@@ -181,4 +196,3 @@ git merge codex/skills-audit-handoff
 ---
 
 如接手者需要快速定位“某个 command 的实现在哪”，从 `skills-audit/apps/server/src/rpc/registerCommands.ts` 查起是最快的。
-
